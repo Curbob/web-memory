@@ -35,6 +35,7 @@ summary_status: done
 
 - **Notes only for pages you read:** a page is logged after it has been visible for 12 seconds, so quick bounces are skipped.
 - **One note per page:** a page you've seen before updates its existing note (`last_visited`, `visits`) instead of creating a duplicate. Only those fields change, so anything you add to a note is kept.
+- **YouTube videos are summarized from what's said in them:** the helper fetches the video's transcript, so the note reflects the content rather than just the title. Notes also get clickable key moments. See [YouTube videos](#youtube-videos).
 - **No Obsidian plugin needed:** the helper writes files straight into the vault folder, so it works even while Obsidian is closed.
 - **Private by default:** banks, email, payments, password managers, health portals, `.gov` sites and chat apps are on the blocklist, and incognito windows are always skipped. See [Privacy](#privacy-and-security).
 
@@ -104,6 +105,27 @@ The options page lets you change the wait time, turn the visit-count badge off, 
 
 If the helper is down, visits wait in the extension (up to 200) and are sent when it's back.
 
+### YouTube videos
+
+When you watch a YouTube video for 12 seconds or more, the helper downloads the video's transcript and summarizes that instead of the page text. Each video note gets:
+
+- A summary of what the video actually covers, and its main takeaway.
+- **Key moments:** 3–6 timestamped links that open the video at that point.
+- `channel`, `duration` and `transcript: true` in the frontmatter. Popup search also matches channel names, so "fireship" finds Fireship videos.
+
+```markdown
+## Key moments
+
+- [3:59](https://www.youtube.com/watch?v=UF8uR6Z6KLc&t=239s) Calligraphy class and the Macintosh typography link
+- [9:09](https://www.youtube.com/watch?v=UF8uR6Z6KLc&t=549s) Daily mirror question about living each day as your last
+```
+
+Details:
+- Playlist, share and timestamp links (`youtu.be/…`, `&list=…`, `&t=…`) all count as the same video, so a video doesn't get duplicate notes.
+- English captions are used when available, otherwise any language. The note is always written in English.
+- If a video has no captions, the note is written from the page instead, without key moments.
+- An hour-long video costs well under a cent to summarize on Haiku.
+
 ## Finding things later
 
 ### In the extension
@@ -160,6 +182,14 @@ Restart the helper after editing.
 | Restart | `systemctl --user restart web-memory` | `launchctl kickstart -k gui/$(id -u)/com.webmemory.helper` | `Stop-ScheduledTask "Web Memory helper"; Start-ScheduledTask "Web Memory helper"` |
 | Stop | `systemctl --user stop web-memory` | `launchctl bootout gui/$(id -u)/com.webmemory.helper` | `Stop-ScheduledTask "Web Memory helper"` |
 
+### Updating
+
+```bash
+git pull
+```
+
+Then run your installer again with the same vault path. It installs any new dependencies, keeps your settings and token, and restarts the helper. If any files in `extension/` changed, also click the reload arrow on Web Memory in `chrome://extensions`.
+
 ### Running it yourself
 
 If you'd rather not use a startup service, for example on another OS or while developing:
@@ -183,7 +213,7 @@ helper/.venv/bin/python helper/web_memory.py serve     # Ctrl+C to stop
 
 ## Privacy and security
 
-- **What leaves your machine:** for pages that aren't blocked, the URL, title and page text (up to 60,000 characters) are sent to the Claude API to write the summary. Nothing else is sent anywhere. Notes are only written to your own disk.
+- **What leaves your machine:** for pages that aren't blocked, the URL, title and page text (up to 60,000 characters) are sent to the Claude API to write the summary. For YouTube videos, the helper also downloads the transcript and video details from YouTube, and the transcript is sent to Claude in place of the page text. Nothing else is sent anywhere. Notes are only written to your own disk.
 - **What's never read:** blocked sites, incognito windows, and pages you leave before the wait time. Blocked pages aren't even read by the extension.
 - **The helper is local only:** it listens on `127.0.0.1` and rejects any request without the token. It also rejects requests that come from a web page rather than the extension, so websites can't write into your vault.
 - **Page text is treated as data:** Claude is told to ignore any instructions inside pages.
@@ -196,6 +226,7 @@ Review the blocklist in the options page before you rely on it, and add any work
 - **The popup says "Helper rejected the token":** paste the token again (`web_memory.py token`).
 - **Notes appear but say "No summary yet":** no Claude credentials were found, or the API call failed. The log says which. The note is summarized on your next visit to the page.
 - **No notes appear for a tab that was open before you installed:** reload that tab.
+- **A YouTube note has no key moments (`transcript: false`):** the video has no captions, or YouTube refused the transcript request. If it happens for every video, YouTube has probably changed something. Update the library with `helper/.venv/bin/pip install -U youtube-transcript-api` (or run your installer again), then restart the helper.
 - **macOS, `Operation not permitted` in the log:** your vault is in a protected folder (Documents, Desktop or iCloud Drive). Open System Settings › Privacy & Security › Full Disk Access, add the Python binary that `helper/.venv/bin/python` points to (`readlink -f helper/.venv/bin/python` shows it), then restart the helper.
 - **Windows, "running scripts is disabled":** use the `powershell -ExecutionPolicy Bypass -File ...` form shown above.
 
