@@ -88,16 +88,27 @@ If you lose the token, print it again with `helper/.venv/bin/python helper/web_m
 
 Browse as usual. Any page you stay on for 12 seconds shows up in `Web/YYYY/MM/` a few seconds later. Each day also gets a list of links in `Web/Daily/YYYY-MM-DD.md`.
 
-The popup has:
-- **Pause logging:** a global on/off switch.
+**Seen before:** when you open a page you already have a note for, the extension icon shows how many times you've visited it. The popup then shows that note's summary at the top, with an **Open in Obsidian** link.
+
+**Search from the popup:** click the icon and start typing to search the titles, tags, sites and summaries of every page you've logged. It works even when Obsidian is closed, and it doesn't use the Claude API.
+- Use ↑ and ↓ to move through results.
+- **Enter** opens the page again, and **Shift+Enter** opens its note in Obsidian.
+- With the search box empty, the popup lists your most recent pages.
+
+The popup also has:
+- **Pause:** turns logging off and on.
 - **Log this page now:** skips the wait for the current page.
 - **Never log this site:** adds the current site to your blocklist.
 
-The options page lets you change the wait time and edit the blocklist. A plain domain also blocks its subdomains, `*` works as a wildcard, and an entry with a path blocks only that part of a site (`discord.com/channels`).
+The options page lets you change the wait time, turn the visit-count badge off, and edit the blocklist. A plain domain also blocks its subdomains, `*` works as a wildcard, and an entry with a path blocks only that part of a site (`discord.com/channels`).
 
 If the helper is down, visits wait in the extension (up to 200) and are sent when it's back.
 
 ## Finding things later
+
+### In the extension
+
+Click the extension icon and type. See [Using it](#using-it).
 
 ### In Obsidian
 
@@ -192,12 +203,13 @@ Review the blocklist in the options page before you rely on it, and add any work
 
 ```
 extension/            Chromium extension (Manifest V3)
-  background.js       blocklist check, sends visits to the helper, retry queue
+  background.js       blocklist check, sends visits, retry queue, visit-count badge
   content.js          measures time on page, reads page text after the wait
   defaults.js         default settings and blocklist
-  popup.*  options.*  UI
+  popup.*             search, seen-before card, quick controls
+  options.*           settings and blocklist
 helper/
-  web_memory.py       local HTTP service, Claude summaries, note writer
+  web_memory.py       local HTTP service: Claude summaries, note writer, lookup and search
 obsidian/
   Web History.md      Dataview dashboard to copy into your vault
 install-linux.sh  install-macos.sh  install-windows.ps1

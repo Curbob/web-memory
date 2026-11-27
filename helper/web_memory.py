@@ -24,7 +24,7 @@ from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Literal
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qs, parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
 import anthropic
 from pydantic import BaseModel
@@ -221,10 +221,13 @@ class Vault:
         self.root = cfg.vault_path
         self.notes_dir = self.root / cfg.notes_folder
         self.index: dict[str, Path] = {}
+        self.lock = threading.Lock()          # guards self.index (worker writes, HTTP threads read)
+        self._info_cache: dict[Path, tuple[float, dict]] = {}
         self.rebuild_index()
 
     def rebuild_index(self) -> None:
-        self.index.clear()
+        with self.lock:
+            self.index.clear()
         if not self.notes_dir.exists():
             return
         for path in self.notes_dir.rglob("*.md"):
@@ -244,7 +247,8 @@ class Vault:
                     url = json.loads(url)
                 except json.JSONDecodeError:
                     url = url.strip('"')
-            self.index[normalize_url(url)] = path
+            with self.lock:
+                self.index[normalize_url(url)] = path
         log.info("Indexed %d existing notes under %s", len(self.index), self.notes_dir)
 
     def find(self, norm_url: str) -> Path | None:
@@ -252,7 +256,8 @@ class Vault:
         if path and path.exists():
             return path
         if path:
-            self.index.pop(norm_url, None)
+            with self.lock:
+                self.index.pop(norm_url, None)
         return None
 
     def unique_path(self, folder: Path, title: str) -> Path:
@@ -317,7 +322,8 @@ class Vault:
             path = self.unique_path(folder, note.title if note else title)
             path.write_text(self.render_note(url=url, title=title, first=when, last=when,
                                              visits=1, note=note), encoding="utf-8")
-            self.index[norm] = path
+            with self.lock:
+                self.index[norm] = path
             log.info("New note: %s", path.relative_to(self.root))
             self.add_to_daily(path, note.title if note else title, visited)
             return
@@ -399,6 +405,104 @@ class Vault:
         return ""
 
 
+    # -- reading notes back (for the extension's badge and search)
+
+    def obsidian_uri(self, path: Path) -> str:
+        return "obsidian://open?path=" + quote(str(path), safe="")
+
+    def note_info(self, path: Path) -> dict | None:
+        """Parsed frontmatter + summary of a note, cached by modification time."""
+        try:
+            mtime = path.stat().st_mtime
+        except OSError:
+            return None
+        cached = self._info_cache.get(path)
+        if cached and cached[0] == mtime:
+            return cached[1]
+        try:
+            content = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return None
+        fm = FRONTMATTER.match(content)
+        if not fm:
+            return None
+        front, body = fm.group(1), content[fm.end():]
+
+        def field(key: str) -> str:
+            m = re.search(rf"^{key}:\s*(.*)$", front, re.M)
+            if not m:
+                return ""
+            value = m.group(1).strip()
+            if value.startswith('"'):
+                try:
+                    return json.loads(value)
+                except json.JSONDecodeError:
+                    return value.strip('"')
+            return value
+
+        tags_raw = field("tags").strip("[]")
+        summary_m = re.search(r"\*\*Summary:\*\*\s*(.+)", body)
+        points = re.findall(r"^- (.+)$", body, re.M)
+        try:
+            visits = int(field("visits") or 1)
+        except ValueError:
+            visits = 1
+        info = {
+            "url": field("url"),
+            "title": field("title") or path.stem,
+            "domain": field("domain"),
+            "type": field("type"),
+            "first_visited": field("first_visited"),
+            "last_visited": field("last_visited"),
+            "visits": visits,
+            "tags": [t.strip() for t in tags_raw.split(",") if t.strip()],
+            "summary": summary_m.group(1).strip() if summary_m else "",
+            "key_points": points[:5],
+            "obsidian_uri": self.obsidian_uri(path),
+        }
+        self._info_cache[path] = (mtime, info)
+        return info
+
+    def lookup(self, url: str) -> dict | None:
+        path = self.find(normalize_url(url))
+        return self.note_info(path) if path else None
+
+    def search(self, query: str, limit: int = 20) -> list[dict]:
+        """Keyword search over title, tags, domain, summary and key points.
+        Every word must match the start of a word somewhere; title and tag hits rank highest.
+        An empty query returns the most recent pages."""
+        words = [w for w in re.split(r"\s+", query.lower().lstrip("#")) if w]
+        # Match at the start of a word, so "ai" finds "ai-video" but not "maintain".
+        patterns = [re.compile(r"(?<![a-z0-9])" + re.escape(w)) for w in words]
+        with self.lock:
+            paths = list(self.index.values())
+        scored = []
+        for path in paths:
+            info = self.note_info(path)
+            if not info:
+                continue
+            if not words:
+                scored.append((0, info["last_visited"], info))
+                continue
+            fields = (
+                (info["title"].lower(), 5),
+                (" ".join(info["tags"]).lower(), 4),
+                (info["domain"].lower(), 3),
+                ((info["summary"] + " " + " ".join(info["key_points"])).lower(), 2),
+                (info["url"].lower(), 1),
+            )
+            score = 0
+            for w in patterns:
+                hit = sum(weight for text, weight in fields if w.search(text))
+                if not hit:
+                    break
+                score += hit
+            else:
+                scored.append((score, info["last_visited"], info))
+        scored.sort(key=lambda t: (t[0], t[1]), reverse=True)
+        return [info for _, _, info in scored[:limit]]
+
+
 # ---------------------------------------------------------------- HTTP server
 
 @dataclass
@@ -420,7 +524,7 @@ def worker(vault: Vault, client: anthropic.Anthropic | None, jobs: "queue.Queue[
             jobs.task_done()
 
 
-def make_handler(cfg: Config, jobs: "queue.Queue[Visit]", ai_enabled: bool):
+def make_handler(cfg: Config, jobs: "queue.Queue[Visit]", ai_enabled: bool, vault: Vault):
     class Handler(BaseHTTPRequestHandler):
         server_version = "WebMemory/1.0"
 
@@ -443,12 +547,23 @@ def make_handler(cfg: Config, jobs: "queue.Queue[Visit]", ai_enabled: bool):
             return hmac.compare_digest(given.encode(), cfg.token.encode())
 
         def do_GET(self):
-            if self.path != "/health":
+            parts = urlsplit(self.path)
+            if parts.path not in ("/health", "/lookup", "/search"):
                 return self._reply(404, {"error": "not found"})
             if not self._authorized():
                 return self._reply(401, {"error": "bad token"})
-            self._reply(200, {"ok": True, "vault": str(cfg.vault_path), "ai": ai_enabled,
-                              "model": cfg.model, "queued": jobs.qsize()})
+            params = {k: v[0] for k, v in parse_qs(parts.query).items()}
+            if parts.path == "/health":
+                return self._reply(200, {"ok": True, "vault": str(cfg.vault_path), "ai": ai_enabled,
+                                         "model": cfg.model, "queued": jobs.qsize()})
+            if parts.path == "/lookup":
+                note = vault.lookup(params.get("url", ""))
+                return self._reply(200, {"found": note is not None, "note": note})
+            try:
+                limit = max(1, min(100, int(params.get("limit", 20))))
+            except ValueError:
+                limit = 20
+            self._reply(200, {"results": vault.search(params.get("q", ""), limit)})
 
         def do_POST(self):
             if self.path != "/visit":
@@ -532,7 +647,7 @@ def serve(log_file: str | None) -> None:
     jobs: queue.Queue[Visit] = queue.Queue()
     threading.Thread(target=worker, args=(vault, client, jobs), daemon=True).start()
 
-    server = ThreadingHTTPServer((cfg.host, cfg.port), make_handler(cfg, jobs, client is not None))
+    server = ThreadingHTTPServer((cfg.host, cfg.port), make_handler(cfg, jobs, client is not None, vault))
     log.info("Listening on http://%s:%d, writing to %s", cfg.host, cfg.port, vault.notes_dir)
     try:
         server.serve_forever()

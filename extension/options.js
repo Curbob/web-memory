@@ -5,6 +5,7 @@ const say = t => { $("msg").textContent = t; };
 async function load() {
   const s = { ...DEFAULTS, ...(await chrome.storage.sync.get(Object.keys(DEFAULTS))) };
   fields.forEach(f => $(f).value = s[f]);
+  $("showBadge").checked = s.showBadge;
 }
 
 $("save").onclick = async () => {
@@ -13,6 +14,7 @@ $("save").onclick = async () => {
     helperUrl: $("helperUrl").value.trim() || DEFAULTS.helperUrl,
     token: $("token").value.trim(),
     dwellSeconds: dwell,
+    showBadge: $("showBadge").checked,
     blocklist: $("blocklist").value
   });
   say("Saved.");

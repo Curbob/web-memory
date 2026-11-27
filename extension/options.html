@@ -3,6 +3,8 @@
 <style>
   body { font: 14px system-ui, sans-serif; max-width: 640px; margin: 24px auto; padding: 0 16px; color: #222; }
   label { display: block; margin: 14px 0 4px; font-weight: 600; }
+  label.check { display: flex; gap: 8px; align-items: center; font-weight: normal; }
+  label.check input { width: auto; }
   input, textarea { width: 100%; box-sizing: border-box; padding: 6px; font: 13px ui-monospace, monospace; }
   textarea { height: 340px; }
   small { color: #666; }
@@ -22,6 +24,7 @@
   <small>Printed by install.sh, also in ~/.config/web-memory/config.toml.</small>
   <label for="dwellSeconds">Seconds on a page before it's logged</label>
   <input id="dwellSeconds" type="number" min="3" max="600">
+  <label class="check"><input id="showBadge" type="checkbox"> Show a visit count on the icon for pages you've seen before</label>
   <label for="blocklist">Blocklist</label>
   <textarea id="blocklist" spellcheck="false"></textarea>
   <small>Pages on these sites are never read or sent. Incognito windows are always skipped.</small><br>

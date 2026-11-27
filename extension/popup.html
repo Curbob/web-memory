@@ -1,25 +1,58 @@
 <!doctype html>
 <html><head><meta charset="utf-8">
 <style>
-  body { font: 13px system-ui, sans-serif; width: 260px; margin: 12px; color: #222; }
-  h1 { font-size: 14px; margin: 0 0 8px; }
-  #status { margin-bottom: 10px; padding: 6px 8px; border-radius: 6px; background: #f1f1f1; }
-  #status.ok { background: #e3f6e5; } #status.bad { background: #fde8e8; }
-  button { display: block; width: 100%; margin: 6px 0; padding: 6px; cursor: pointer; }
-  label { display: flex; gap: 6px; align-items: center; margin: 8px 0; }
-  a { color: #555; font-size: 12px; }
-  @media (prefers-color-scheme: dark) {
-    body { background: #1e1e1e; color: #ddd; } #status { background: #2c2c2c; }
-    #status.ok { background: #1d3a22; } #status.bad { background: #4a2020; } a { color: #aaa; }
+  :root {
+    --bg: #fff; --fg: #1d1d1f; --muted: #6e6e73; --line: #e5e5ea; --hover: #f4f2fd;
+    --accent: #6c4ce0; --card: #f6f4fe; --ok: #1f7a3a; --bad: #b42318;
   }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #1c1c1e; --fg: #f2f2f7; --muted: #98989f; --line: #38383a; --hover: #2a2640;
+            --accent: #9d86ff; --card: #26223a; --ok: #5fd38a; --bad: #ff7a6e; }
+  }
+  * { box-sizing: border-box; }
+  body { font: 13px/1.4 system-ui, sans-serif; width: 380px; margin: 0; background: var(--bg); color: var(--fg); }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px 6px; }
+  h1 { font-size: 14px; margin: 0; }
+  #status { font-size: 11px; color: var(--muted); display: flex; align-items: center; gap: 5px; }
+  #status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+  #status.ok::before { background: var(--ok); } #status.bad::before { background: var(--bad); }
+  #status.bad { color: var(--bad); }
+  .search { padding: 4px 12px 8px; }
+  #q { width: 100%; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px;
+       background: var(--bg); color: var(--fg); font: inherit; outline: none; }
+  #q:focus { border-color: var(--accent); }
+  main { max-height: 380px; overflow-y: auto; padding: 0 6px; }
+  .section { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 8px 6px 4px; }
+  .card { background: var(--card); border-radius: 10px; padding: 10px; margin: 0 6px 6px; }
+  .card .summary { -webkit-line-clamp: 5; }
+  .item { display: block; padding: 7px 6px; border-radius: 8px; cursor: pointer; }
+  .item:hover, .item.sel { background: var(--hover); }
+  .title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .meta { font-size: 11px; color: var(--muted); margin-top: 1px; display: flex; gap: 6px; align-items: center; }
+  .summary { font-size: 12px; margin-top: 3px; display: -webkit-box; -webkit-line-clamp: 2;
+             -webkit-box-orient: vertical; overflow: hidden; }
+  .obs { margin-left: auto; font-size: 11px; color: var(--accent); background: none; border: 0;
+         cursor: pointer; padding: 0; }
+  .obs:hover { text-decoration: underline; }
+  .empty { color: var(--muted); padding: 10px 6px; }
+  footer { border-top: 1px solid var(--line); padding: 8px 12px; display: flex; flex-wrap: wrap; gap: 6px 12px;
+           align-items: center; font-size: 12px; }
+  footer label { display: flex; gap: 5px; align-items: center; }
+  footer button { font: inherit; font-size: 12px; background: none; border: 0; color: var(--accent);
+                  cursor: pointer; padding: 0; }
+  footer button:disabled { color: var(--muted); cursor: default; }
+  footer a { color: var(--muted); margin-left: auto; }
 </style></head>
 <body>
-  <h1>Web Memory</h1>
-  <div id="status">Checking helper…</div>
-  <label><input type="checkbox" id="paused"> Pause logging</label>
-  <button id="logNow">Log this page now</button>
-  <button id="block">Never log this site</button>
-  <a href="options.html" target="_blank">Settings and blocklist</a>
+  <header><h1>Web Memory</h1><span id="status">checking…</span></header>
+  <div class="search"><input id="q" type="search" placeholder="Search pages you've read…" autocomplete="off"></div>
+  <main id="results"></main>
+  <footer>
+    <label><input type="checkbox" id="paused"> Pause</label>
+    <button id="logNow">Log this page now</button>
+    <button id="block">Never log this site</button>
+    <a href="options.html" target="_blank">Settings</a>
+  </footer>
   <script src="defaults.js"></script>
   <script src="popup.js"></script>
 </body></html>

@@ -24,6 +24,7 @@ const DEFAULTS = {
   token: "",
   dwellSeconds: 12,
   paused: false,
+  showBadge: true,
   blocklist: DEFAULT_BLOCKLIST
 };
 
