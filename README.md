@@ -157,7 +157,14 @@ Copy [`obsidian/Web History.md`](obsidian/Web%20History.md) into your vault. It 
 
 ### Ask Claude
 
-Because everything is plain Markdown, you can point an AI assistant at the vault. For example, run `claude` in your vault folder and ask: *"what was that AI video tool I looked at a couple of weeks ago?"*
+Because everything is plain Markdown, you can point an AI assistant at the vault. For example, run `claude` in your vault folder (or start a session there in Claude's Code tab) and ask: *"what was that AI video tool I looked at a couple of weeks ago?"*
+
+For better answers, copy [`obsidian/CLAUDE.md`](obsidian/CLAUDE.md) to the top level of your vault. Claude reads it automatically at the start of each session. It explains:
+- where Web Memory notes live, and what each frontmatter field means
+- how to turn vague questions ("a couple weeks ago", "that thread about…") into date ranges and searches
+- rules that keep the helper working: don't move notes in `Web/` without restarting the helper, and leave the visit fields alone
+
+Edit its Layout table to match your vault.
 
 ## Configuration
 
@@ -243,6 +250,7 @@ helper/
   web_memory.py       local HTTP service: Claude summaries, note writer, lookup and search
 obsidian/
   Web History.md      Dataview dashboard to copy into your vault
+  CLAUDE.md           instructions for Claude, to copy into your vault
 install-linux.sh  install-macos.sh  install-windows.ps1
 ```
 
