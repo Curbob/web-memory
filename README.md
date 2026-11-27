@@ -50,7 +50,7 @@ summary_status: done
 ### 1. Download
 
 ```bash
-git clone https://github.com/<you>/web-memory.git
+git clone https://github.com/Curbob/web-memory.git
 cd web-memory
 ```
 
