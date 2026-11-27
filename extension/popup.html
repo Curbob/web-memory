@@ -1,0 +1,25 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+  body { font: 13px system-ui, sans-serif; width: 260px; margin: 12px; color: #222; }
+  h1 { font-size: 14px; margin: 0 0 8px; }
+  #status { margin-bottom: 10px; padding: 6px 8px; border-radius: 6px; background: #f1f1f1; }
+  #status.ok { background: #e3f6e5; } #status.bad { background: #fde8e8; }
+  button { display: block; width: 100%; margin: 6px 0; padding: 6px; cursor: pointer; }
+  label { display: flex; gap: 6px; align-items: center; margin: 8px 0; }
+  a { color: #555; font-size: 12px; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #1e1e1e; color: #ddd; } #status { background: #2c2c2c; }
+    #status.ok { background: #1d3a22; } #status.bad { background: #4a2020; } a { color: #aaa; }
+  }
+</style></head>
+<body>
+  <h1>Web Memory</h1>
+  <div id="status">Checking helper…</div>
+  <label><input type="checkbox" id="paused"> Pause logging</label>
+  <button id="logNow">Log this page now</button>
+  <button id="block">Never log this site</button>
+  <a href="options.html" target="_blank">Settings and blocklist</a>
+  <script src="defaults.js"></script>
+  <script src="popup.js"></script>
+</body></html>
