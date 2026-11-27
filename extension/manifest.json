@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Web Memory",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Logs pages you spend time on as Obsidian notes, via a local helper.",
   "incognito": "not_allowed",
   "permissions": [
