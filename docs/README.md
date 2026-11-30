@@ -24,6 +24,8 @@ Design records and API notes for [Web Memory](../README.md), a Chromium extensio
 | [0007](decisions/0007-youtube-transcripts-in-helper.md) | Fetch YouTube transcripts in the helper | accepted |
 | [0008](decisions/0008-platform-native-startup.md) | Platform-native startup with a shared setup command | accepted |
 | [0009](decisions/0009-no-exact-match-blocklist-entries.md) | Don't add exact-page blocklist entries | rejected |
+| [0010](decisions/0010-tag-reuse-and-related-links.md) | Reuse existing tags, and link related notes locally | accepted |
+| [0011](decisions/0011-strip-url-secrets-and-skip-sign-in-pages.md) | Strip secrets from URLs, and never log sign-in pages | accepted |
 
 ## API notes
 - [Helper HTTP API](api/helper-api.md): endpoints, auth, the note object, and extension messages

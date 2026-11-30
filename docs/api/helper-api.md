@@ -31,6 +31,8 @@ Queues a page visit. Returns `202 {"queued": true}` straight away; summarizing a
 | `text` | string | Page text, up to 60,000 characters from the extension |
 | `visited_at` | ISO 8601 string | Converted to local time; defaults to now |
 
+Sign-in and 2FA pages aren't queued: `202 {"queued": false, "skipped": "sign-in page"}`. Secrets are removed from the URL before anything else happens ([decision 0011](../decisions/0011-strip-url-secrets-and-skip-sign-in-pages.md)).
+
 Errors: `400` for a bad body or a non-http URL, and `413` for an empty body or one over 2 MB.
 
 ## `GET /lookup?url=<url>`

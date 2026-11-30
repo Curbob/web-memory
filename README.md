@@ -36,6 +36,7 @@ summary_status: done
 - **Notes only for pages you read:** a page is logged after it has been visible for 12 seconds, so quick bounces are skipped.
 - **One note per page:** a page you've seen before updates its existing note (`last_visited`, `visits`) instead of creating a duplicate. Only those fields change, so anything you add to a note is kept.
 - **YouTube videos are summarized from what's said in them:** the helper fetches the video's transcript, so the note reflects the content rather than just the title. Notes also get clickable key moments. See [YouTube videos](#youtube-videos).
+- **Notes connect to each other:** new notes reuse your existing tags where they fit, and link to related notes that share uncommon tags.
 - **No Obsidian plugin needed:** the helper writes files straight into the vault folder, so it works even while Obsidian is closed.
 - **Private by default:** banks, email, payments, password managers, health portals, `.gov` sites and chat apps are on the blocklist, and incognito windows are always skipped. See [Privacy](#privacy-and-security).
 
@@ -175,6 +176,7 @@ Edit its Layout table to match your vault.
 | `vault_path` | set by the installer | Your Obsidian vault |
 | `notes_folder` | `"Web"` | Folder inside the vault for notes |
 | `daily_notes` | `true` | Write `Web/Daily/YYYY-MM-DD.md` lists |
+| `related_links` | `5` | Most links in a new note's Related section. `0` turns it off. |
 | `model` | `"claude-haiku-5-5"` | Claude model for summaries |
 | `host` / `port` | `127.0.0.1` / `8765` | Where the helper listens. If you change the port, update the extension options too. |
 | `token` | random | Shared secret between the extension and the helper |
@@ -220,8 +222,9 @@ helper/.venv/bin/python helper/web_memory.py serve     # Ctrl+C to stop
 
 ## Privacy and security
 
-- **What leaves your machine:** for pages that aren't blocked, the URL, title and page text (up to 60,000 characters) are sent to the Claude API to write the summary. For YouTube videos, the helper also downloads the transcript and video details from YouTube, and the transcript is sent to Claude in place of the page text. Nothing else is sent anywhere. Notes are only written to your own disk.
+- **What leaves your machine:** for pages that aren't blocked, the URL, title and page text (up to 60,000 characters) are sent to the Claude API to write the summary. For YouTube videos, the helper also downloads the transcript and video details from YouTube, and the transcript is sent to Claude in place of the page text. The most-used tags on your web notes are sent too, so Claude can reuse them. Nothing else is sent anywhere. Notes are only written to your own disk.
 - **What's never read:** blocked sites, incognito windows, and pages you leave before the wait time. Blocked pages aren't even read by the extension.
+- **Sign-in pages and URL secrets:** pages that look like sign-in or 2FA steps are never logged, and parameters such as `token` and `code` are removed from URLs. This can't catch everything, such as a secret in the page text, so keep the blocklist up to date. **If you used 1.2 or earlier,** add the new "Developer consoles" lines from `extension/defaults.js` to your saved blocklist, because saved lists don't update.
 - **The helper is local only:** it listens on `127.0.0.1` and rejects any request without the token. It also rejects requests that come from a web page rather than the extension, so websites can't write into your vault.
 - **Page text is treated as data:** Claude is told to ignore any instructions inside pages.
 

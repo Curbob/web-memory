@@ -1,0 +1,24 @@
+{
+  "clean": [
+    ["https://vercel.com/a?token=abc&next=%2Fb", "https://vercel.com/a?next=%2Fb"],
+    ["https://x.com/cb?code=1&state=2&page=3", "https://x.com/cb?page=3"],
+    ["https://x.com/a?user_code=AB-12", "https://x.com/a"],
+    ["https://x.com/a?X-Amz-Signature=ff&id=7", "https://x.com/a?id=7"],
+    ["https://x.com/a?q=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.c2ln", "https://x.com/a"],
+    ["https://x.com/a?go=https%3A%2F%2Fy.com%2F%3Ftoken%3Dabc", "https://x.com/a"],
+    ["https://user:pw@x.com/a", "https://x.com/a"],
+    ["https://x.com/a#access_token=abc", "https://x.com/a"],
+    ["https://x.com/search?q=secret+token&page=2", "https://x.com/search?q=secret+token&page=2"]
+  ],
+  "signin": [
+    "https://vercel.com/login/callback/verify/2fa?token=a", "https://app.snyk.io/login", "https://www.namecheap.com/twofa/device/",
+    "https://www.npmjs.com/login/cli/123", "https://www.npmjs.com/escalate/webauthn", "https://accounts.google.com/x", "https://login.example.com/",
+    "https://github.com/sessions/two-factor", "https://x.com/oauth/authorize?x=1", "https://x.com/en/Sign-In/", "https://x.com/account/reset-password",
+    "https://dreamina.capcut.com/ai-tool/cli-auth-os", "https://x.com/user/login.php"
+  ],
+  "normal": [
+    "https://dev.to/a/login-tips", "https://reddit.com/r/x/comments/1/oauth_question", "https://docs.github.com/en/login",
+    "https://developers.google.com/identity/protocols/oauth2", "https://x.com/blog/how-to-sign-in", "https://en.wikipedia.org/wiki/Login",
+    "https://github.com/foo/oauth", "https://medium.com/@a/webauthn-guide", "https://authjs.dev/getting-started", "https://x.com/a?next=/login"
+  ]
+}

@@ -53,7 +53,7 @@ async function updateBadge(tabId, url) {
   const s = await settings();
   if (!s.token || !s.showBadge || isBlocked(url, parseBlocklist(s.blocklist))) return clear();
   try {
-    const { found, note } = await helperGet(s, "/lookup", { url });
+    const { found, note } = await helperGet(s, "/lookup", { url: safeUrl(url) });
     if (lastBadgeUrl[tabId] !== url) return;          // tab moved on meanwhile
     if (!found) return clear();
     await chrome.action.setBadgeBackgroundColor({ tabId, color: "#6c4ce0" });
@@ -81,7 +81,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   (async () => {
     if (msg.type === "shouldTrack") return shouldTrack(msg.url);
     if (msg.type === "visit") {
+      if (isSignInPage(msg.visit.url)) return { sent: false, reason: "sign-in pages are never logged" };
       const check = await shouldTrack(msg.visit.url);
+      msg.visit.url = safeUrl(msg.visit.url);
+      if (msg.visit.title.includes("://")) msg.visit.title = msg.visit.url;
       if (!check.track && !msg.force) return { sent: false, reason: "blocked or paused" };
       const s = await settings();
       try {
@@ -98,7 +101,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       if (!s.token) return { error: "Add the helper token in Settings." };
       try {
         return msg.type === "lookup"
-          ? await helperGet(s, "/lookup", { url: msg.url })
+          ? await helperGet(s, "/lookup", { url: safeUrl(msg.url) })
           : await helperGet(s, "/search", { q: msg.q, limit: msg.limit || 20 });
       } catch (e) {
         return { error: e.message === "Failed to fetch" ? "Helper not reachable" : e.message };

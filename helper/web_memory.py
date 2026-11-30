@@ -12,6 +12,7 @@ import argparse
 import hmac
 import json
 import logging
+import math
 import os
 import queue
 import re
@@ -20,6 +21,7 @@ import sys
 import threading
 import tomllib
 import urllib.request
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -52,6 +54,7 @@ class Config:
     host: str
     port: int
     token: str
+    related_links: int = 5
 
 
 def load_env_file() -> None:
@@ -84,6 +87,7 @@ def load_config() -> Config:
         host=raw.get("host", "127.0.0.1"),
         port=int(raw.get("port", 8765)),
         token=token,
+        related_links=max(0, int(raw.get("related_links", 5))),
     )
 
 
@@ -116,29 +120,50 @@ def youtube_url(vid: str, seconds: int | None = None) -> str:
     return f"https://www.youtube.com/watch?v={vid}" + (f"&t={seconds}s" if seconds else "")
 
 
+# Keep these rules the same as in extension/defaults.js. tests/test_url_safety.py compares them.
+SECRET_PARAMS = re.compile(r"^(?:code|state|nonce|user_?code|device_?code|auth_?code|otp|ticket|password|passwd|pwd|secret|client_?secret|jwt|sid|session|session_?id|api_?key|access_?key|auth|signature|sig|assertion|samlresponse|samlrequest|relaystate|x-amz-.*|.*token)$", re.I)
+SECRET_VALUE = re.compile(r"eyJ[\w-]{10,}\.[\w-]{10,}|[?&#](?:code|user_code|[\w-]*token)=", re.I)
+SIGNIN_HOST = re.compile(r"^(?:login|signin|sign-in|auth|accounts|sso)\.")
+DOCS_HOST = re.compile(r"^(?:docs?|developers?|help|support)\.")
+SIGNIN_PATH = re.compile(r"^/(?:(?:[a-z]{2}(?:-[a-z]{2})?|users?|accounts?|auth|sessions?|app|id)/)?(?:login|log-in|log_in|logout|signin|sign-in|sign_in|signout|oauth|oauth2|authorize|sso|saml|mfa|escalate|webauthn|passkeys?|magic-link)(?:\.\w+)?(?:/|$)|/(?:2fa|twofa|two-factor|two_factor|reset-password|password-reset|forgot-password|verify-email|cli-auth.*)(?:\.\w+)?(?:/|$)", re.I)
+
+
+def is_signin_page(url: str) -> bool:
+    """Sign-in, 2FA and similar pages, which are never logged."""
+    parts = urlsplit(url.strip())
+    host = (parts.hostname or "").removeprefix("www.")
+    if DOCS_HOST.match(host):
+        return False
+    return bool(SIGNIN_HOST.match(host) or SIGNIN_PATH.search(parts.path))
+
+
+def safe_query(query: str) -> str:
+    """Query string without tracking parameters and anything that looks like a secret."""
+    return urlencode([(k, v) for k, v in parse_qsl(query, keep_blank_values=True)
+                      if not (TRACKING_PARAMS.match(k) or SECRET_PARAMS.match(k) or SECRET_VALUE.search(v))])
+
+
 def normalize_url(url: str) -> str:
     vid = youtube_id(url)
     if vid:  # playlist, timestamp and share params don't make it a different video
         return f"https://youtube.com/watch?v={vid}"
     parts = urlsplit(url.strip())
-    query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if not TRACKING_PARAMS.match(k)]
     path = parts.path or "/"
     if len(path) > 1:
         path = path.rstrip("/")
-    host = parts.netloc.lower()
+    host = parts.netloc.rpartition("@")[2].lower()
     if host.startswith("www."):
         host = host[4:]
-    return urlunsplit((parts.scheme.lower(), host, path, urlencode(query), ""))
+    return urlunsplit((parts.scheme.lower(), host, path, safe_query(parts.query), ""))
 
 
 def clean_url(url: str) -> str:
-    """The URL as written in the note: tracking params and #fragment removed."""
+    """The URL as written in the note: tracking params, secrets and #fragment removed."""
     vid = youtube_id(url)
     if vid:
         return youtube_url(vid)
     parts = urlsplit(url.strip())
-    query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if not TRACKING_PARAMS.match(k)]
-    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), ""))
+    return urlunsplit((parts.scheme, parts.netloc.rpartition("@")[2], parts.path, safe_query(parts.query), ""))
 
 
 def domain_of(url: str) -> str:
@@ -159,6 +184,38 @@ def clean_tag(tag: str) -> str:
     tag = tag.strip().lower().lstrip("#")
     tag = re.sub(r"[^a-z0-9/_-]+", "-", tag)
     return tag.strip("-/")
+
+
+MAX_VOCABULARY = 150   # existing tags offered to the model with each page
+
+# Tags that say where a page is or what format it has. They don't make two pages related.
+FORMAT_TAGS = {"tool", "article", "reddit", "reddit-thread", "forum-thread", "docs", "documentation",
+               "repo", "github", "video", "youtube", "product", "news", "reference", "other"}
+
+
+def tag_key(tag: str) -> str:
+    """Same key for singular and plural spellings of a tag (plugin / plugins)."""
+    return tag[:-1] if len(tag) > 4 and tag.endswith("s") and not tag.endswith(("ss", "us", "is")) else tag
+
+
+def merge_tags(tags: list[str], counts: Counter) -> list[str]:
+    """Clean new tags and switch each to the spelling already used most in the vault."""
+    best: dict[str, str] = {}
+    for tag, _ in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])):
+        best.setdefault(tag_key(tag), tag)
+    cleaned = [t for t in map(clean_tag, tags) if t]
+    return list(dict.fromkeys(best.get(tag_key(t), t) for t in cleaned))
+
+
+def vocabulary_text(counts: Counter) -> str:
+    """Prompt text listing tags used on at least two notes, most used first."""
+    ranked = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+    tags = [t for t, n in ranked if n >= 2][:MAX_VOCABULARY]
+    if not tags:
+        return ""
+    return ("<existing_tags>\n" + ", ".join(tags) + "\n</existing_tags>\n"
+            "Tags already used in this vault. Reuse one when it accurately fits the page, and add a "
+            "new tag only for a topic none of them covers. Don't use a tag just because it is listed.\n\n")
 
 
 def yaml_str(value: str) -> str:
@@ -320,14 +377,14 @@ def youtube_transcript(vid: str) -> tuple[str, float] | None:
 
 
 def make_summary(client: anthropic.Anthropic, model: str, url: str, title: str,
-                 text: str) -> tuple[PageNote | None, dict]:
+                 text: str, vocabulary: str = "") -> tuple[PageNote | None, dict]:
     """Summarize a page. For YouTube videos, use the transcript and collect video details.
     Returns the note plus extra frontmatter fields."""
     vid = youtube_id(url)
     if not vid:
         if not text.strip():
             return None, {}
-        content = f"URL: {url}\nBrowser title: {title}\n\n<page>\n{text}\n</page>"
+        content = vocabulary + f"URL: {url}\nBrowser title: {title}\n\n<page>\n{text}\n</page>"
         return call_claude(client, model, url, SYSTEM_PROMPT, content, PageNote), {}
 
     info = youtube_info(vid)
@@ -338,7 +395,7 @@ def make_summary(client: anthropic.Anthropic, model: str, url: str, title: str,
         extra["transcript"] = False
         if not text.strip():
             return None, extra
-        content = (f"URL: {url}\nVideo title: {video_title}\nChannel: {extra['channel']}\n"
+        content = (vocabulary + f"URL: {url}\nVideo title: {video_title}\nChannel: {extra['channel']}\n"
                    f"(No transcript available; describe it from the page.)\n\n<page>\n{text}\n</page>")
         return call_claude(client, model, url, SYSTEM_PROMPT, content, PageNote), extra
 
@@ -347,7 +404,7 @@ def make_summary(client: anthropic.Anthropic, model: str, url: str, title: str,
     if len(transcript) > MAX_TRANSCRIPT_CHARS:
         log.warning("Transcript for %s is very long; using the first %d characters", vid, MAX_TRANSCRIPT_CHARS)
         transcript = transcript[:MAX_TRANSCRIPT_CHARS] + "\n[transcript cut off here]"
-    content = (f"URL: {url}\nVideo title: {video_title}\nChannel: {extra['channel']}\n"
+    content = (vocabulary + f"URL: {url}\nVideo title: {video_title}\nChannel: {extra['channel']}\n"
                f"Length: {extra['duration']}\n\n"
                f"<description>\n{text[:4000]}\n</description>\n\n<transcript>\n{transcript}\n</transcript>")
     note = call_claude(client, model, url, VIDEO_PROMPT, content, VideoNote)
@@ -441,6 +498,8 @@ class Vault:
             lines += [f"- [{fmt_time(k.seconds)}]({youtube_url(extra['video_id'], k.seconds)}) {k.label.strip()}"
                       for k in note.key_moments]
             lines.append("")
+        if extra.get("related"):
+            lines += ["## Related", "", *(f"- {link}" for link in extra["related"]), ""]
         return "\n".join(lines)
 
     def render_note(self, *, url: str, title: str, first: str, last: str, visits: int,
@@ -467,6 +526,39 @@ class Vault:
         ]
         return "\n".join(fm) + self.render_body(note, title, extra)
 
+    # -- tags and related notes
+
+    def tag_counts(self) -> Counter:
+        with self.lock:
+            paths = list(self.index.values())
+        return Counter(t for p in paths if (i := self.note_info(p)) for t in set(i["tags"]))
+
+    def summarize(self, client: anthropic.Anthropic, url: str, title: str, text: str,
+                  own_path: Path | None = None) -> tuple[PageNote | None, dict]:
+        counts = self.tag_counts()
+        note, extra = make_summary(client, self.cfg.model, url, title, text, vocabulary_text(counts))
+        if note is not None:
+            note.tags = merge_tags(note.tags, counts)
+            extra["related"] = [self.rel_link(p, i["title"])
+                                for p, i in self.related(note.tags, counts, own_path)]
+        return note, extra
+
+    def related(self, tags: list[str], counts: Counter, own_path: Path | None = None) -> list[tuple[Path, dict]]:
+        """Notes sharing at least two topic tags, one of them uncommon. Rare tags weigh more."""
+        with self.lock:
+            paths = list(self.index.values())
+        total, uncommon = len(paths), max(3, len(paths) // 20)
+        mine = set(tags) - FORMAT_TAGS
+        scored = []
+        for path in paths:
+            info = self.note_info(path) if path != own_path else None
+            shared = mine & set(info["tags"]) if info else set()
+            if len(shared) >= 2 and min(counts[t] for t in shared) <= uncommon:
+                score = sum(math.log((total + 1) / counts[t]) for t in shared)
+                scored.append((score, info["last_visited"], path, info))
+        scored.sort(key=lambda t: (t[0], t[1]), reverse=True)
+        return [(p, i) for _, _, p, i in scored[:self.cfg.related_links]]
+
     # -- operations
 
     def record_visit(self, client: anthropic.Anthropic | None, url: str, title: str,
@@ -477,7 +569,7 @@ class Vault:
         existing = self.find(norm)
 
         if existing is None:
-            note, extra = make_summary(client, self.cfg.model, url, title, text) if client else (None, {})
+            note, extra = self.summarize(client, url, title, text) if client else (None, {})
             folder = self.notes_dir / f"{visited:%Y}" / f"{visited:%m}"
             folder.mkdir(parents=True, exist_ok=True)
             path = self.unique_path(folder, note.title if note else title)
@@ -510,7 +602,7 @@ class Vault:
 
         pending = re.search(r"^summary_status:\s*pending", front, re.M) is not None
         if pending and client:
-            note, extra = make_summary(client, self.cfg.model, url, title, text)
+            note, extra = self.summarize(client, url, title, text, existing)
             if note is not None:
                 first_m = re.search(r"^first_visited:\s*(\S+)", front, re.M)
                 first = first_m.group(1) if first_m else when
@@ -741,10 +833,16 @@ def make_handler(cfg: Config, jobs: "queue.Queue[Visit]", ai_enabled: bool, vaul
                 url = str(data["url"])
                 if urlsplit(url).scheme not in ("http", "https"):
                     return self._reply(400, {"error": "only http(s) pages"})
+                if is_signin_page(url):  # 202, so the extension doesn't queue it for retry
+                    return self._reply(202, {"queued": False, "skipped": "sign-in page"})
+                title = str(data.get("title") or "")
+                if not title or "://" in title:  # untitled pages use the URL as their title
+                    title = clean_url(url)
+                url = clean_url(url)
                 visited = datetime.now()
                 if data.get("visited_at"):
                     visited = datetime.fromisoformat(str(data["visited_at"])).astimezone().replace(tzinfo=None)
-                jobs.put(Visit(url=url, title=str(data.get("title") or url)[:300],
+                jobs.put(Visit(url=url, title=title[:300],
                                text=str(data.get("text") or ""), visited=visited))
             except (KeyError, ValueError, TypeError) as e:
                 return self._reply(400, {"error": f"bad request: {e}"})
@@ -768,6 +866,7 @@ def setup(vault: str, port: int, force: bool) -> None:
             f"vault_path   = {json.dumps(str(vault_path))}\n"
             'notes_folder = "Web"              # notes go to <vault>/Web/YYYY/MM/, daily lists to Web/Daily/\n'
             "daily_notes  = true\n"
+            "related_links = 5                # most links in a new note's Related section, 0 to turn it off\n"
             'model        = "claude-haiku-5-5"\n'
             'host         = "127.0.0.1"\n'
             f"port         = {port}\n"

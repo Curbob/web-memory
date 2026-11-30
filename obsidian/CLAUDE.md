@@ -45,6 +45,8 @@ summary_status: done          # pending = saved without a summary yet
 - key points
 
 ## Key moments                # YouTube only: [m:ss](url&t=Ns) label
+
+## Related                    # links chosen by shared tags when the note was first summarized
 ```
 
 Times are local, with minute precision. `visits` counts separate visits; reloads within 30 minutes don't count.
